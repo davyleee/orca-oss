@@ -56,6 +56,7 @@ import type {
   DesktopCoreNative,
   DesktopCorePaths
 } from './desktop-core-composition-types'
+import { loadOrchestrationDbClassIfPresent } from '../runtime/orchestration/db/orchestration-db-class'
 export type { DesktopCoreComposition, DesktopCoreNative, DesktopCorePaths }
 
 function startCoreObservers(core: DesktopCore, store: Store, deps: DesktopCoreComposition): void {
@@ -225,6 +226,8 @@ export async function composeDesktopCore(
     isQuitting: native.isQuitting,
     openExternal: native.openExternal
   })
+  // Restart recovery reads an existing orchestration database synchronously during construction.
+  await loadOrchestrationDbClassIfPresent(store)
   const runtime = initializeMainProcessRuntime(core, {
     store,
     stats: core.stats!,
