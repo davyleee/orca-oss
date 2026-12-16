@@ -4,8 +4,26 @@ import { z } from 'zod'
 import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import type { BotRosterEntry, BotRosterServer } from '../../shared/bot-roster'
 import { BOT_AGENTS } from '../../shared/bot-types'
+import { LOOK_AROUND_EVERY_CHOICES } from '../../shared/bots/bot-look-around'
+import { TIDY_UP_EVERY_CHOICES, TIDY_UP_TIME_PATTERN } from '../../shared/bots/bot-tidy-up'
 
 const ROSTER_READ_TIMEOUT_MS = 4_000
+
+const PairedRosterLookAround = lazyZodSchema(() =>
+  z.object({
+    on: z.boolean(),
+    every: z.enum(LOOK_AROUND_EVERY_CHOICES),
+    weekdaysOnly: z.boolean()
+  })
+)
+
+const PairedRosterMemoryUpkeep = lazyZodSchema(() =>
+  z.object({
+    on: z.boolean(),
+    every: z.enum(TIDY_UP_EVERY_CHOICES),
+    at: z.string().regex(TIDY_UP_TIME_PATTERN)
+  })
+)
 
 const PairedRosterEntry = lazyZodSchema(() =>
   z.object({
@@ -14,7 +32,10 @@ const PairedRosterEntry = lazyZodSchema(() =>
     agent: z.enum(BOT_AGENTS),
     paused: z.boolean(),
     specialty: z.string().nullable(),
-    linked: z.array(z.string())
+    linked: z.array(z.string()),
+    // Absent on older servers; unknown future schedule presets drop only the field, not the bot.
+    lookAround: PairedRosterLookAround.nullable().optional().catch(undefined),
+    memoryUpkeep: PairedRosterMemoryUpkeep.nullable().optional().catch(undefined)
   })
 )
 
@@ -58,7 +79,18 @@ export async function readPairedBotRosters(
         )
         const bots = answer.bots.flatMap((value) => {
           const entry = PairedRosterEntry.safeParse(value)
-          return entry.success ? [{ ...entry.data, server }] : []
+          if (!entry.success) {
+            return []
+          }
+          const { lookAround, memoryUpkeep, ...rest } = entry.data
+          return [
+            {
+              ...rest,
+              ...(lookAround !== undefined ? { lookAround } : {}),
+              ...(memoryUpkeep !== undefined ? { memoryUpkeep } : {}),
+              server
+            }
+          ]
         })
         return { environmentId, server, bots }
       } catch {
